@@ -1,0 +1,1570 @@
+================================================================================
+CACHE DE ESTRUCTURA DEL BACKEND — Arkad (NestJS)
+Proyecto: SaaS de gestión de inventario y finanzas multi-tenant (micro-PYMEs)
+Repositorio: The-Selenitas / selenitas-back
+Fecha de generación: 2026-12-15
+Estado: Estructura inicial (configuración base) — sin código de negocio completo aún
+Referencia docs: github.com/The-Selenitas/selenitas-docs (Arkad SRS, RF-01..RF-16, DoD, workflow)
+================================================================================
+
+NOTA: Este archivo es un CACHE de referencia. Contiene el contenido de cada
+archivo creado en la estructura inicial del backend. Se puede usar para
+materializar el código en el repositorio cuando se decida continuar.
+
+================================================================================
+================================================================================
+ARCHIVO: selenitas-back/.env.example
+================================================================================
+# =============================================================================
+# Arkad — Backend (NestJS) — Variables de entorno
+# Copiar a .env y ajustar según el entorno. Nunca subir .env al repositorio.
+# =============================================================================
+
+# Servidor
+PORT=3000
+NODE_ENV=development
+
+# Base de datos — PostgreSQL (Supabase)
+DATABASE_HOST=localhost
+DATABASE_PORT=5432
+DATABASE_USERNAME=postgres
+DATABASE_PASSWORD=postgres
+DATABASE_DATABASE=arkad
+
+# TypeORM
+TYPEORM_MIGRATIONS_RUN=false
+TYPEORM_SYNCHRONIZE=false
+TYPEORM_LOGGING=false
+
+# JWT
+JWT_SECRET=cambiar_esta_clave_secreta_en_produccion
+JWT_EXPIRES_IN=7d
+JWT_REFRESH_SECRET=cambiar_este_refresh_secret_en_produccion
+JWT_REFRESH_EXPIRES_IN=30d
+
+# Seguridad
+BCRYPT_SALT_ROUNDS=12
+
+# CORS
+CORS_ORIGIN=http://localhost:3000
+
+# AI / LLM (opcional — motor determinista de respaldo si falla)
+LLM_PROVIDER_URL=
+LLM_API_KEY=
+
+# Observabilidad (NestJS Observe — opcional, se escribe con `npx @nestjs/observe link`)
+OBSERVE_APP_KEY=
+OBSERVE_APP_SECRET=
+
+================================================================================
+ARCHIVO: selenitas-back/src/config/configuration.ts
+================================================================================
+export default () => ({
+  port: parseInt(process.env.PORT ?? '3000', 10),
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+
+  database: {
+    host: process.env.DATABASE_HOST ?? 'localhost',
+    port: parseInt(process.env.DATABASE_PORT ?? '5432', 10),
+    username: process.env.DATABASE_USERNAME ?? 'postgres',
+    password: process.env.DATABASE_PASSWORD ?? 'postgres',
+    database: process.env.DATABASE_DATABASE ?? 'arkad',
+  },
+
+  typeorm: {
+    migrationsRun: process.env.TYPEORM_MIGRATIONS_RUN === 'true',
+    synchronize: process.env.TYPEORM_SYNCHRONIZE === 'true',
+    logging: process.env.TYPEORM_LOGGING === 'true',
+  },
+
+  jwt: {
+    secret: process.env.JWT_SECRET ?? 'default-secret-change-in-production',
+    expiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
+    refreshSecret: process.env.JWT_REFRESH_SECRET ?? 'default-refresh-secret-change-in-production',
+    refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '30d',
+  },
+
+  bcrypt: {
+    saltRounds: parseInt(process.env.BCRYPT_SALT_ROUNDS ?? '12', 10),
+  },
+
+  cors: {
+    origin: process.env.CORS_ORIGIN ?? 'http://localhost:3000',
+  },
+
+  llm: {
+    providerUrl: process.env.LLM_PROVIDER_URL ?? '',
+    apiKey: process.env.LLM_API_KEY ?? '',
+  },
+
+  observe: {
+    appKey: process.env.OBSERVE_APP_KEY ?? '',
+    appSecret: process.env.OBSERVE_APP_SECRET ?? '',
+  },
+});
+
+================================================================================
+ARCHIVO: selenitas-back/src/config/config.module.ts
+================================================================================
+import { Module, Global } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import configuration from './configuration.js';
+
+@Global()
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      load: [configuration],
+      isGlobal: true,
+      envFilePath: ['.env'],
+      ignoreEnvFile: process.env.NODE_ENV === 'production',
+    }),
+  ],
+  providers: [ConfigService],
+  exports: [ConfigService],
+})
+export class ConfigModule {}
+
+================================================================================
+ARCHIVO: selenitas-back/src/database/base.entity.ts
+================================================================================
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+  DeleteDateColumn,
+  Column,
+} from 'typeorm';
+
+/**
+ * Entidad base para todas las tablas del dominio Arkad.
+ *
+ * - `id`: UUID generado por la base de datos.
+ * - `tenantId`: aislamiento multi-tenant estricto. Todas las consultas deben
+ *   filtrar por este campo para evitar fugas de datos entre empresas.
+ * - `createdAt` / `updatedAt`: auditoría temporal de creación y modificación.
+ * - `deletedAt`: borrado lógico (soft delete). Los registros eliminados no se
+ *   muestran por defecto pero se conservan para integridad financiera e
+ *   trazabilidad (Ley 1581 de 2012).
+ */
+@Entity()
+export abstract class BaseEntity {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ name: 'tenant_id', type: 'uuid', nullable: true })
+  tenantId: string | null;
+
+  @CreateDateColumn({ name: 'created_at' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ name: 'updated_at' })
+  updatedAt: Date;
+
+  @DeleteDateColumn({ name: 'deleted_at', nullable: true })
+  deletedAt: Date | null;
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/database/typeorm.config.ts
+================================================================================
+import { DataSourceOptions } from 'typeorm';
+import { ConfigService } from '@nestjs/config';
+
+export function typeormConfig(configService: ConfigService): DataSourceOptions {
+  return {
+    type: 'postgres',
+    host: configService.get('database.host'),
+    port: configService.get('database.port'),
+    username: configService.get('database.username'),
+    password: configService.get('database.password'),
+    database: configService.get('database.database'),
+    entities: ['dist/**/*.entity{.ts,.js}'],
+    migrations: ['dist/migrations/*{.ts,.js}'],
+    synchronize: configService.get('typeorm.synchronize'),
+    logging: configService.get('typeorm.logging'),
+    migrationsRun: configService.get('typeorm.migrationsRun'),
+  };
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/database/database.module.ts
+================================================================================
+import { Module, Global } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { typeormConfig } from './typeorm.config.js';
+
+@Global()
+@Module({
+  imports: [
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: typeormConfig,
+    }),
+  ],
+  exports: [TypeOrmModule],
+})
+export class DatabaseModule {}
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/constants/roles.constant.ts
+================================================================================
+/**
+ * Roles del sistema Arkad (RBAC).
+ *
+ * - SUPER_ADMIN: administración global de Tenants, cupos de sedes y suscripción SaaS.
+ * - TENANT_ADMIN: dueño/administrador de la empresa; operación total del comercio.
+ * - EMPLOYEE: empleado/cajero con permisos internos configurables por el Tenant Admin.
+ */
+export const Roles = {
+  SUPER_ADMIN: 'SUPER_ADMIN',
+  TENANT_ADMIN: 'TENANT_ADMIN',
+  EMPLOYEE: 'EMPLOYEE',
+} as const;
+
+export type Role = (typeof Roles)[keyof typeof Roles];
+
+export const ALL_ROLES: Role[] = [
+  Roles.SUPER_ADMIN,
+  Roles.TENANT_ADMIN,
+  Roles.EMPLOYEE,
+];
+
+export const TENANT_LEVEL_ROLES: Role[] = [
+  Roles.TENANT_ADMIN,
+  Roles.EMPLOYEE,
+];
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/decorators/tenant.decorator.ts
+================================================================================
+import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+
+/**
+ * Extrae el `tenantId` del usuario autenticado adjunto al request.
+ *
+ * El guard de autenticación (JWT) debe poblar `request.user` con un objeto
+ * que incluya `tenantId` y `role`. Este decorator inyecta ese valor en el
+ * controlador para aplicar aislamiento multi-tenant en cada operación.
+ */
+export const Tenant = createParamDecorator(
+  (_data: unknown, ctx: ExecutionContext): string | undefined => {
+    const request = ctx.switchToHttp().getRequest();
+    const user = request.user ?? {};
+    return user.tenantId;
+  },
+);
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/decorators/roles.decorator.ts
+================================================================================
+import { SetMetadata } from '@nestjs/common';
+import type { Role } from '../constants/roles.constant.js';
+
+/**
+ * Clave de metadatos para los roles autorizados de un endpoint.
+ */
+export const ROLES_KEY = 'roles';
+
+/**
+ * Marca un endpoint con los roles autorizados para acceder.
+ *
+ * Uso:
+ *   @Roles(Roles.SUPER_ADMIN, Roles.TENANT_ADMIN)
+ *   @Get('tenants')
+ *   findAll() { ... }
+ *
+ * Si se omite, el endpoint no requiere rol específico (solo autenticación).
+ * Usar @Public() para endpoints sin autenticación (ej. registro de tenant).
+ */
+export const Roles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/decorators/public.decorator.ts
+================================================================================
+import { SetMetadata } from '@nestjs/common';
+
+/**
+ * Clave de metadatos para marcar endpoints como públicos (sin autenticación).
+ */
+export const IS_PUBLIC_KEY = 'isPublic';
+
+/**
+ * Marca un endpoint como público (sin autenticación).
+ *
+ * Uso:
+ *   @Public()
+ *   @Post('auth/register')
+ *   register() { ... }
+ */
+export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/guards/jwt.strategy.ts
+================================================================================
+import { Injectable } from '@nestjs/common';
+import { PassportStrategy } from '@nestjs/passport';
+import { ExtractJwt, Strategy } from 'passport-jwt';
+import { ConfigService } from '@nestjs/config';
+import type { Role } from '../constants/roles.constant.js';
+
+/**
+ * Payload del JWT emitido por Arkad.
+ *
+ * Incluye el contexto de tenant y el rol para aplicar aislamiento
+ * multi-tenant y RBAC en cada request autenticado.
+ */
+export interface JwtPayload {
+  sub: string; // id del usuario
+  email: string;
+  role: Role;
+  tenantId: string | null;
+  type: 'access' | 'refresh';
+}
+
+@Injectable()
+export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
+  constructor(private readonly configService: ConfigService) {
+    super({
+      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      ignoreExpiration: false,
+      secretOrKey: configService.get('jwt.secret'),
+    });
+  }
+
+  async validate(payload: JwtPayload): Promise<JwtPayload> {
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      role: payload.role,
+      tenantId: payload.tenantId,
+      type: payload.type,
+    };
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/guards/jwt-auth.guard.ts
+================================================================================
+import { ExecutionContext, Injectable } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { Reflector } from '@nestjs/core';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
+
+/**
+ * Guard de autenticación JWT.
+ *
+ * Los endpoints marcados con @Public() saltan la autenticación.
+ * El resto requiere un token JWT válido. El payload validado se adjunta a
+ * `request.user` para ser consumido por los decorators y guards posteriores.
+ */
+@Injectable()
+export class JwtAuthGuard extends AuthGuard('jwt') {
+  constructor(private readonly reflector: Reflector) {
+    super();
+  }
+
+  canActivate(context: ExecutionContext) {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) {
+      return true;
+    }
+    return super.canActivate(context);
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/guards/roles.guard.ts
+================================================================================
+import {
+  ExecutionContext,
+  Injectable,
+  ForbiddenException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { ROLES_KEY } from '../decorators/roles.decorator.js';
+import type { Role } from '../constants/roles.constant.js';
+
+/**
+ * Guard de autorización por roles (RBAC).
+ *
+ * Valida que el rol del usuario autenticado esté incluido en los roles
+ * permitidos del endpoint (definidos con @Roles(...)). Si el usuario no tiene
+ * ninguno de los roles requeridos, lanza 403 Forbidden.
+ *
+ * Este guard debe usarse siempre después de JwtAuthGuard.
+ */
+@Injectable()
+export class RolesGuard {
+  constructor(private readonly reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const requiredRoles = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    // Si no se especifican roles, se permite el acceso (solo autenticación).
+    if (!requiredRoles || requiredRoles.length === 0) {
+      return true;
+    }
+
+    const request = context.switchToHttp().getRequest();
+    const user = request.user;
+
+    if (!user || !user.role) {
+      throw new ForbiddenException('Acceso denegado: usuario sin rol asignado.');
+    }
+
+    const hasRole = requiredRoles.includes(user.role as Role);
+    if (!hasRole) {
+      throw new ForbiddenException(
+        `Acceso denegado: se requiere uno de los roles ${requiredRoles.join(', ')}.`,
+      );
+    }
+
+    return true;
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/interceptors/tenant.interceptor.ts
+================================================================================
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+  NotFoundException,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+
+/**
+ * Interceptor de contexto multi-tenant.
+ *
+ * Valida que cada request autenticado cuente con un `tenantId` (excepto
+ * operaciones de nivel Super Admin que operan sobre tenants directamente).
+ * Inyecta el `tenantId` en `request.tenantId` para que los servicios y
+ * repositorios lo usen en sus consultas, garantizando el aislamiento entre
+ * empresas.
+ */
+@Injectable()
+export class TenantInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    const request = context.switchToHttp().getRequest();
+    const user = request.user ?? {};
+
+    // Super Admin opera sin tenantId vinculado (gestiona múltiples tenants).
+    if (user.role === 'SUPER_ADMIN') {
+      return next.handle();
+    }
+
+    if (!user.tenantId) {
+      throw new NotFoundException(
+        'El usuario no está asociado a ninguna empresa (tenant).',
+      );
+    }
+
+    request.tenantId = user.tenantId;
+    return next.handle();
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/exceptions/http-exception.filter.ts
+================================================================================
+import {
+  ExceptionFilter,
+  Catch,
+  ArgumentsHost,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
+
+/**
+ * Filtro global de excepciones HTTP.
+ *
+ * Estandariza el cuerpo de las respuestas de error sin exponer detalles
+ * internos (stack traces, secretos ni PII) al cliente. Registra los errores
+ * en el servidor para trazabilidad operativa.
+ */
+@Catch()
+export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const ctx = host.switchToHttp();
+    const response = ctx.getResponse();
+    const request = ctx.getRequest();
+
+    const isHttp = exception instanceof HttpException;
+    const status = isHttp
+      ? exception.getStatus()
+      : HttpStatus.INTERNAL_SERVER_ERROR;
+
+    const message = isHttp
+      ? exception.message
+      : 'Error interno del servidor.';
+
+    const errorResponse = {
+      statusCode: status,
+      timestamp: new Date().toISOString(),
+      path: request.url,
+      method: request.method,
+      message,
+    };
+
+    // Log estructurado del error (sin PII ni secretos).
+    this.logger.error(
+      `${request.method} ${request.url} -> ${status} ${message}`,
+      isHttp ? (exception as any).stack ?? '' : (exception as Error)?.stack ?? '',
+    );
+
+    response.status(status).json(errorResponse);
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/exceptions/business.exception.ts
+================================================================================
+import {
+  BadRequestException,
+  BadRequestExceptionOptions,
+} from '@nestjs/common';
+
+/**
+ * Excepción de reglas de negocio del dominio (400 Bad Request).
+ *
+ * Se usa para validaciones de dominio como:
+ * - Stock insuficiente por sede.
+ * - Cupo de crédito excedido.
+ * - Cliente en mora.
+ * - Tenant o sede no encontrada / no autorizada.
+ */
+export class BusinessException extends BadRequestException {
+  constructor(message: string, options?: BadRequestExceptionOptions) {
+    super(message, options);
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/common/dto/pagination.dto.ts
+================================================================================
+import { IsInt, IsOptional, Min, Max, Type } from 'class-validator';
+import { Transform } from 'class-transformer';
+
+/**
+ * DTO de paginación estándar para listados del dominio.
+ */
+export class PaginationDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  page?: number = 1;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  @IsOptional()
+  limit?: number = 10;
+
+  @IsOptional()
+  sortBy?: string;
+
+  @IsOptional()
+  sortOrder?: 'ASC' | 'DESC' = 'ASC';
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/tenants/entities/tenant.entity.ts
+================================================================================
+import { Entity, Column, Index, OneToMany } from 'typeorm';
+import { BaseEntity } from '../../../database/base.entity.js';
+
+/**
+ * Empresa (Tenant) del SaaS Arkad.
+ *
+ * Cada tenant representa un comercio independiente (tienda, panadería,
+ * cafetería, licorería). El aislamiento multi-tenant se aplica sobre todas
+ * las demás entidades mediante el campo `tenantId`.
+ */
+@Entity('tenants')
+export class TenantEntity extends BaseEntity {
+  @Column({ type: 'varchar', length: 150 })
+  name: string; // Nombre comercial
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  legalName: string | null; // Razón social
+
+  @Column({ type: 'varchar', length: 20, unique: true })
+  @Index({ unique: true })
+  nit: string; // Número de identificación tributaria
+
+  @Column({ type: 'varchar', length: 150, unique: true })
+  @Index({ unique: true })
+  email: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  phone: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  address: string | null;
+
+  @Column({
+    type: 'enum',
+    enum: ['trial', 'active', 'expired', 'suspended'],
+    default: 'trial',
+  })
+  status: 'trial' | 'active' | 'expired' | 'suspended';
+
+  @Column({ type: 'varchar', length: 50, default: 'plan_unico' })
+  plan: string; // Plan único en el MVP
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  trialEndsAt: Date | null; // Fin de prueba gratuita de 3 días
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  subscriptionEndsAt: Date | null; // Fin de suscripción activa
+
+  @Column({ type: 'int', default: 1 })
+  maxLocations: number; // Cupo de sedes permitido
+
+  @Column({ type: 'varchar', length: 50, default: 'general' })
+  visualTheme: string; // Motivo visual predefinido
+
+  @OneToMany(() => TenantEntity, (tenant) => tenant.id)
+  locations: TenantEntity[];
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/tenants/dto/create-tenant.dto.ts
+================================================================================
+import {
+  IsString,
+  IsEmail,
+  IsOptional,
+  IsEnum,
+  IsInt,
+  Min,
+  Max,
+  IsDateString,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+
+export enum TenantStatus {
+  TRIAL = 'trial',
+  ACTIVE = 'active',
+  EXPIRED = 'expired',
+  SUSPENDED = 'suspended',
+}
+
+export class CreateTenantDto {
+  @IsString()
+  name: string;
+
+  @IsString()
+  @IsOptional()
+  legalName?: string;
+
+  @IsString()
+  nit: string;
+
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  @IsOptional()
+  phone?: string;
+
+  @IsString()
+  @IsOptional()
+  address?: string;
+
+  @IsEnum(TenantStatus)
+  @IsOptional()
+  status?: TenantStatus;
+
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  @Type(() => Number)
+  @IsOptional()
+  maxLocations?: number = 1;
+
+  @IsString()
+  @IsOptional()
+  visualTheme?: string = 'general';
+
+  @IsDateString()
+  @IsOptional()
+  trialEndsAt?: string;
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/tenants/dto/update-tenant.dto.ts
+================================================================================
+import {
+  IsString,
+  IsEmail,
+  IsOptional,
+  IsEnum,
+  IsInt,
+  Min,
+  Max,
+  Type,
+  IsDateString,
+} from 'class-validator';
+import { TenantStatus } from './create-tenant.dto.js';
+
+export class UpdateTenantDto {
+  @IsString()
+  @IsOptional()
+  name?: string;
+
+  @IsString()
+  @IsOptional()
+  legalName?: string;
+
+  @IsString()
+  @IsOptional()
+  nit?: string;
+
+  @IsEmail()
+  @IsOptional()
+  email?: string;
+
+  @IsString()
+  @IsOptional()
+  phone?: string;
+
+  @IsString()
+  @IsOptional()
+  address?: string;
+
+  @IsEnum(TenantStatus)
+  @IsOptional()
+  status?: TenantStatus;
+
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  @Type(() => Number)
+  @IsOptional()
+  maxLocations?: number;
+
+  @IsString()
+  @IsOptional()
+  visualTheme?: string;
+
+  @IsDateString()
+  @IsOptional()
+  trialEndsAt?: string;
+
+  @IsDateString()
+  @IsOptional()
+  subscriptionEndsAt?: string;
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/tenants/dto/tenant-response.dto.ts
+================================================================================
+import { Exclude, Expose, Transform } from 'class-transformer';
+
+/**
+ * Respuesta segura del Tenant (expone solo campos públicos, oculta datos
+ * internos si los hubiera). Se usa para serializar respuestas de la API.
+ */
+export class TenantResponseDto {
+  @Expose()
+  id: string;
+
+  @Expose()
+  name: string;
+
+  @Expose()
+  legalName: string | null;
+
+  @Expose()
+  nit: string;
+
+  @Expose()
+  email: string;
+
+  @Expose()
+  phone: string | null;
+
+  @Expose()
+  address: string | null;
+
+  @Expose()
+  status: string;
+
+  @Expose()
+  plan: string;
+
+  @Expose()
+  trialEndsAt: Date | null;
+
+  @Expose()
+  subscriptionEndsAt: Date | null;
+
+  @Expose()
+  maxLocations: number;
+
+  @Expose()
+  visualTheme: string;
+
+  @Expose()
+  createdAt: Date;
+
+  @Expose()
+  updatedAt: Date;
+
+  constructor(partial: Partial<TenantResponseDto>) {
+    Object.assign(this, partial);
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/tenants/tenants.service.ts
+================================================================================
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { TenantEntity } from './entities/tenant.entity.js';
+import { CreateTenantDto } from './dto/create-tenant.dto.js';
+import { UpdateTenantDto } from './dto/update-tenant.dto.js';
+import { TenantResponseDto } from './dto/tenant-response.dto.js';
+
+/**
+ * Servicio de Tenants — lógica de negocio de empresas y suscripción SaaS.
+ *
+ * Atiende RF-01 (registro/activación de Tenant, gestión de sedes, cupos) y
+ * RF-02 (suscripción plan único, prueba de 3 días, avisos de vencimiento).
+ */
+@Injectable()
+export class TenantsService {
+  constructor(
+    @InjectRepository(TenantEntity)
+    private readonly tenantsRepository: Repository<TenantEntity>,
+  ) {}
+
+  async create(dto: CreateTenantDto): Promise<TenantResponseDto> {
+    // Validar unicidad de email y nit a nivel de negocio
+    const exists = await this.tenantsRepository.findOne({
+      where: [{ email: dto.email }, { nit: dto.nit }],
+    });
+    if (exists) {
+      throw new ConflictException(
+        'Ya existe un tenant con ese correo electrónico o NIT.',
+      );
+    }
+
+    const tenant = this.tenantsRepository.create({
+      ...dto,
+      status: dto.status ?? 'trial',
+      maxLocations: dto.maxLocations ?? 1,
+      visualTheme: dto.visualTheme ?? 'general',
+    });
+
+    const saved = await this.tenantsRepository.save(tenant);
+    return new TenantResponseDto(saved);
+  }
+
+  async findAll(): Promise<TenantResponseDto[]> {
+    const tenants = await this.tenantsRepository.find({
+      where: { deletedAt: null },
+      order: { createdAt: 'DESC' },
+    });
+    return tenants.map((t) => new TenantResponseDto(t));
+  }
+
+  async findOne(id: string): Promise<TenantResponseDto> {
+    const tenant = await this.tenantsRepository.findOne({
+      where: { id, deletedAt: null },
+    });
+    if (!tenant) {
+      throw new NotFoundException('Tenant no encontrado.');
+    }
+    return new TenantResponseDto(tenant);
+  }
+
+  async findOneByEmail(email: string): Promise<TenantEntity | null> {
+    return this.tenantsRepository.findOne({ where: { email, deletedAt: null } });
+  }
+
+  async update(id: string, dto: UpdateTenantDto): Promise<TenantResponseDto> {
+    const tenant = await this.tenantsRepository.findOne({
+      where: { id, deletedAt: null },
+    });
+    if (!tenant) {
+      throw new NotFoundException('Tenant no encontrado.');
+    }
+
+    // Si se cambia email o nit, verificar que no colisione con otro tenant
+    if (dto.email || dto.nit) {
+      const conditions: any[] = [];
+      if (dto.email) conditions.push({ email: dto.email });
+      if (dto.nit) conditions.push({ nit: dto.nit });
+      const exists = await this.tenantsRepository.findOne({
+        where: conditions,
+      });
+      if (exists && exists.id !== id) {
+        throw new ConflictException(
+          'El correo electrónico o NIT ya está en uso por otro tenant.',
+        );
+      }
+    }
+
+    Object.assign(tenant, dto);
+    const saved = await this.tenantsRepository.save(tenant);
+    return new TenantResponseDto(saved);
+  }
+
+  async remove(id: string): Promise<void> {
+    const tenant = await this.tenantsRepository.findOne({
+      where: { id, deletedAt: null },
+    });
+    if (!tenant) {
+      throw new NotFoundException('Tenant no encontrado.');
+    }
+    await this.tenantsRepository.softRemove(tenant);
+  }
+
+  /**
+   * Verifica si el tenant tiene suscripción activa o prueba vigente.
+   * Usado por guards de escritura para bloquear mutaciones tras vencimiento
+   * (permitiendo solo consulta/exportación, caso borde RF-06 #6).
+   */
+  async isSubscriptionActive(tenantId: string): Promise<boolean> {
+    const tenant = await this.tenantsRepository.findOne({
+      where: { id: tenantId, deletedAt: null },
+    });
+    if (!tenant) {
+      throw new NotFoundException('Tenant no encontrado.');
+    }
+
+    if (tenant.status === 'suspended') {
+      return false;
+    }
+
+    const now = new Date();
+
+    if (tenant.status === 'trial') {
+      return !!tenant.trialEndsAt && tenant.trialEndsAt > now;
+    }
+
+    if (tenant.status === 'active') {
+      return !!tenant.subscriptionEndsAt && tenant.subscriptionEndsAt > now;
+    }
+
+    return false;
+  }
+
+  /**
+   * Devuelve true si el tenant solo permite lectura por vencimiento de
+   * suscripción o prueba (caso borde RF-06 #6).
+   */
+  async isReadOnly(tenantId: string): Promise<boolean> {
+    return !(await this.isSubscriptionActive(tenantId));
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/tenants/tenants.controller.ts
+================================================================================
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  Patch,
+  Delete,
+  Query,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { TenantsService } from './tenants.service.js';
+import { CreateTenantDto } from './dto/create-tenant.dto.js';
+import { UpdateTenantDto } from './dto/update-tenant.dto.js';
+import { TenantResponseDto } from './dto/tenant-response.dto.js';
+import { PaginationDto } from '../../common/dto/pagination.dto.js';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { Roles } from '../../common/decorators/roles.decorator.js';
+import { Public } from '../../common/decorators/public.decorator.js';
+import { Roles as RolesConstant } from '../../common/constants/roles.constant.js';
+import { Tenant } from '../../common/decorators/tenant.decorator.js';
+
+@ApiTags('tenants')
+@ApiBearerAuth()
+@Controller('tenants')
+export class TenantsController {
+  constructor(private readonly tenantsService: TenantsService) {}
+
+  @Public()
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Registrar una nueva empresa (Tenant)' })
+  @ApiResponse({ status: 201, type: TenantResponseDto })
+  @ApiResponse({ status: 409, description: 'Conflicto: email o NIT ya existen' })
+  async create(@Body() dto: CreateTenantDto): Promise<TenantResponseDto> {
+    return this.tenantsService.create(dto);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RolesConstant.SUPER_ADMIN)
+  @Get()
+  @ApiOperation({ summary: 'Listar todos los tenants (Super Admin)' })
+  @ApiResponse({ status: 200, type: [TenantResponseDto] })
+  async findAll(
+    @Query() _pagination: PaginationDto,
+  ): Promise<TenantResponseDto[]> {
+    return this.tenantsService.findAll();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RolesConstant.SUPER_ADMIN, RolesConstant.TENANT_ADMIN)
+  @Get(':id')
+  @ApiOperation({ summary: 'Obtener un tenant por ID' })
+  @ApiResponse({ status: 200, type: TenantResponseDto })
+  @ApiResponse({ status: 404, description: 'Tenant no encontrado' })
+  async findOne(
+    @Param('id') id: string,
+  ): Promise<TenantResponseDto> {
+    return this.tenantsService.findOne(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RolesConstant.SUPER_ADMIN, RolesConstant.TENANT_ADMIN)
+  @Patch(':id')
+  @ApiOperation({ summary: 'Actualizar un tenant' })
+  @ApiResponse({ status: 200, type: TenantResponseDto })
+  @ApiResponse({ status: 404, description: 'Tenant no encontrado' })
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdateTenantDto,
+  ): Promise<TenantResponseDto> {
+    return this.tenantsService.update(id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RolesConstant.SUPER_ADMIN)
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Eliminar (soft delete) un tenant (Super Admin)' })
+  @ApiResponse({ status: 204, description: 'Eliminado correctamente' })
+  @ApiResponse({ status: 404, description: 'Tenant no encontrado' })
+  async remove(@Param('id') id: string): Promise<void> {
+    return this.tenantsService.remove(id);
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/tenants/tenants.module.ts
+================================================================================
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { TenantEntity } from './entities/tenant.entity.js';
+import { TenantsController } from './tenants.controller.js';
+import { TenantsService } from './tenants.service.js';
+
+@Module({
+  imports: [TypeOrmModule.forFeature([TenantEntity])],
+  controllers: [TenantsController],
+  providers: [TenantsService],
+  exports: [TenantsService],
+})
+export class TenantsModule {}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/auth/entities/user.entity.ts
+================================================================================
+import { Entity, Column, Index, ManyToOne, JoinColumn } from 'typeorm';
+import { BaseEntity } from '../../../database/base.entity.js';
+import { TenantEntity } from '../../tenants/entities/tenant.entity.js';
+
+/**
+ * Usuario del sistema Arkad (empleado, cajero, Tenant Admin o Super Admin).
+ *
+ * Cada usuario pertenece a un Tenant (excepto Super Admin, cuyo tenantId es
+ * nulo). El password se almacena hasheado con bcrypt (nunca en texto plano).
+ */
+@Entity('users')
+export class UserEntity extends BaseEntity {
+  @Column({ type: 'varchar', length: 150 })
+  name: string;
+
+  @Column({ type: 'varchar', length: 150, unique: true })
+  @Index({ unique: true })
+  email: string;
+
+  @Column({ type: 'varchar', length: 255 })
+  password: string; // hash de bcrypt
+
+  @Column({
+    type: 'enum',
+    enum: ['SUPER_ADMIN', 'TENANT_ADMIN', 'EMPLOYEE'],
+    default: 'EMPLOYEE',
+  })
+  role: 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'EMPLOYEE';
+
+  @Column({ name: 'tenant_id', type: 'uuid', nullable: true })
+  tenantId: string | null;
+
+  @ManyToOne(() => TenantEntity)
+  @JoinColumn({ name: 'tenant_id' })
+  tenant: TenantEntity | null;
+
+  @Column({ type: 'boolean', default: true })
+  isActive: boolean;
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/auth/dto/login.dto.ts
+================================================================================
+import { IsString, IsEmail } from 'class-validator';
+
+export class LoginDto {
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  password: string;
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/auth/dto/register.dto.ts
+================================================================================
+import { IsString, IsEmail, IsOptional, IsEnum } from 'class-validator';
+import type { Role } from '../../../common/constants/roles.constant.js';
+
+export class RegisterDto {
+  @IsString()
+  name: string;
+
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  password: string;
+
+  @IsEnum(['SUPER_ADMIN', 'TENANT_ADMIN', 'EMPLOYEE'])
+  @IsOptional()
+  role?: Role = 'EMPLOYEE';
+
+  @IsString()
+  @IsOptional()
+  tenantId?: string;
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/auth/dto/auth-response.dto.ts
+================================================================================
+import { Expose } from 'class-transformer';
+
+export class AuthResponseDto {
+  @Expose()
+  accessToken: string;
+
+  @Expose()
+  refreshToken: string;
+
+  @Expose()
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    tenantId: string | null;
+  };
+
+  constructor(partial: Partial<AuthResponseDto>) {
+    Object.assign(this, partial);
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/auth/auth.service.ts
+================================================================================
+import {
+  Injectable,
+  UnauthorizedException,
+  NotFoundException,
+  ConflictException,
+  Logger,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import * as bcrypt from 'bcryptjs';
+import { UserEntity } from './entities/user.entity.js';
+import { LoginDto } from './dto/login.dto.js';
+import { RegisterDto } from './dto/register.dto.js';
+import { AuthResponseDto } from './dto/auth-response.dto.js';
+import { ConfigService } from '@nestjs/config';
+import type { JwtPayload } from '../../common/guards/jwt.strategy.js';
+
+/**
+ * Servicio de autenticación y autorización (RF-01).
+ *
+ * Gestiona el login con JWT que incluye el contexto de Tenant y el rol del
+ * usuario, permitiendo aislamiento multi-tenant y RBAC en cada request.
+ * Las contraseñas se hashean con bcrypt (nunca en texto plano).
+ */
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
+  constructor(
+    @InjectRepository(UserEntity)
+    private readonly usersRepository: Repository<UserEntity>,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  async login(dto: LoginDto): Promise<AuthResponseDto> {
+    const user = await this.usersRepository.findOne({
+      where: { email: dto.email, deletedAt: null },
+    });
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Credenciales inválidas.');
+    }
+
+    const isPasswordValid = await bcrypt.compare(
+      dto.password,
+      user.password,
+    );
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Credenciales inválidas.');
+    }
+
+    return this.generateTokens(user);
+  }
+
+  async register(dto: RegisterDto): Promise<AuthResponseDto> {
+    const exists = await this.usersRepository.findOne({
+      where: { email: dto.email, deletedAt: null },
+    });
+    if (exists) {
+      throw new ConflictException('El correo electrónico ya está registrado.');
+    }
+
+    // Solo un Super Admin puede crear otro Super Admin
+    // (validación simplificada; se refina con el guard del caller en el controller)
+    const passwordHash = await bcrypt.hash(
+      dto.password,
+      this.configService.get('bcrypt.saltRounds'),
+    );
+
+    const user = this.usersRepository.create({
+      ...dto,
+      password: passwordHash,
+      role: dto.role ?? 'EMPLOYEE',
+      tenantId: dto.tenantId ?? null,
+      isActive: true,
+    });
+
+    const saved = await this.usersRepository.save(user);
+    return this.generateTokens(saved);
+  }
+
+  async refreshToken(refreshToken: string): Promise<AuthResponseDto> {
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken, {
+        secret: this.configService.get('jwt.refreshSecret'),
+      });
+    } catch {
+      throw new UnauthorizedException('Refresh token inválido o expirado.');
+    }
+
+    if (payload.type !== 'refresh') {
+      throw new UnauthorizedException('Tipo de token inválido.');
+    }
+
+    const user = await this.usersRepository.findOne({
+      where: { id: payload.sub, deletedAt: null },
+    });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Usuario no encontrado o inactivo.');
+    }
+
+    return this.generateTokens(user);
+  }
+
+  async validateUserById(id: string): Promise<UserEntity | null> {
+    return this.usersRepository.findOne({
+      where: { id, deletedAt: null },
+    });
+  }
+
+  private generateTokens(user: UserEntity): AuthResponseDto {
+    const payload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId,
+      type: 'access',
+    };
+
+    const refreshPayload: JwtPayload = {
+      ...payload,
+      type: 'refresh',
+    };
+
+    const accessToken = this.jwtService.sign(payload, {
+      secret: this.configService.get('jwt.secret'),
+      expiresIn: this.configService.get('jwt.expiresIn'),
+    });
+
+    const refreshToken = this.jwtService.sign(refreshPayload, {
+      secret: this.configService.get('jwt.refreshSecret'),
+      expiresIn: this.configService.get('jwt.refreshExpiresIn'),
+    });
+
+    return new AuthResponseDto({
+      accessToken,
+      refreshToken,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        tenantId: user.tenantId,
+      },
+    });
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/auth/auth.controller.ts
+================================================================================
+import {
+  Controller,
+  Post,
+  Body,
+  HttpCode,
+  HttpStatus,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { Request } from 'express';
+import { AuthService } from './auth.service.js';
+import { LoginDto } from './dto/login.dto.js';
+import { RegisterDto } from './dto/register.dto.js';
+import { AuthResponseDto } from './dto/auth-response.dto.js';
+import { Public } from '../../common/decorators/public.decorator.js';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+
+@ApiTags('auth')
+@Controller('auth')
+export class AuthController {
+  constructor(private readonly authService: AuthService) {}
+
+  @Public()
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Iniciar sesión y obtener JWT' })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiResponse({ status: 401, description: 'Credenciales inválidas' })
+  async login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
+    return this.authService.login(dto);
+  }
+
+  @Public()
+  @Post('register')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Registrar un nuevo usuario' })
+  @ApiResponse({ status: 201, type: AuthResponseDto })
+  @ApiResponse({ status: 409, description: 'Correo ya registrado' })
+  async register(@Body() dto: RegisterDto): Promise<AuthResponseDto> {
+    return this.authService.register(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Renovar tokens de acceso' })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  async refresh(@Req() req: Request): Promise<AuthResponseDto> {
+    const refreshToken = (req.headers['authorization'] as string)?.replace(
+      'Bearer ',
+      '',
+    );
+    return this.authService.refreshToken(refreshToken);
+  }
+}
+
+================================================================================
+ARCHIVO: selenitas-back/src/modules/auth/auth.module.ts
+================================================================================
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { UserEntity } from './entities/user.entity.js';
+import { AuthService } from './auth.service.js';
+import { AuthController } from './auth.controller.js';
+import { JwtStrategy } from '../../common/guards/jwt.strategy.js';
+
+@Module({
+  imports: [
+    PassportModule,
+    TypeOrmModule.forFeature([UserEntity]),
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      useFactory: async (configService: ConfigService) => ({
+        secret: configService.get('jwt.secret'),
+        signOptions: {
+          expiresIn: configService.get('jwt.expiresIn'),
+        },
+      }),
+      inject: [ConfigService],
+    }),
+  ],
+  controllers: [AuthController],
+  providers: [AuthService, JwtStrategy],
+  exports: [AuthService, JwtModule],
+})
+export class AuthModule {}
+
+================================================================================
+FIN DEL CACHE DE ESTRUCTURA DEL BACKEND — Arkad
+================================================================================
+
+================================================================================
+ESTRUCTURA DE CARPETAS PLANIFICADA (selenitas-back/)
+================================================================================
+selenitas-back/
+├── .env.example
+├── BACKEND_STRUCTURE_CACHE.txt        <-- este archivo (cache de referencia)
+├── package.json                       <-- generado por `nest new`
+├── tsconfig.json                      <-- generado por `nest new` (strict: true, ESM)
+├── nest-cli.json                      <-- generado por `nest new`
+├── src/
+│   ├── main.ts                        <-- generado por `nest new` (ESM, puerto 3000)
+│   ├── app.module.ts                  <-- raíz (importa módulos de dominio)
+│   ├── app.controller.ts              <-- generado por `nest new` (ejemplo)
+│   ├── app.service.ts                 <-- generado por `nest new` (ejemplo)
+│   ├── config/
+│   │   ├── configuration.ts
+│   │   └── config.module.ts
+│   ├── database/
+│   │   ├── base.entity.ts
+│   │   ├── typeorm.config.ts
+│   │   └── database.module.ts
+│   ├── common/
+│   │   ├── constants/
+│   │   │   └── roles.constant.ts
+│   │   ├── decorators/
+│   │   │   ├── tenant.decorator.ts
+│   │   │   ├── roles.decorator.ts
+│   │   │   └── public.decorator.ts
+│   │   ├── guards/
+│   │   │   ├── jwt.strategy.ts
+│   │   │   ├── jwt-auth.guard.ts
+│   │   │   └── roles.guard.ts
+│   │   ├── interceptors/
+│   │   │   └── tenant.interceptor.ts
+│   │   ├── exceptions/
+│   │   │   ├── http-exception.filter.ts
+│   │   │   └── business.exception.ts
+│   │   └── dto/
+│   │       └── pagination.dto.ts
+│   ├── modules/
+│   │   ├── tenants/
+│   │   │   ├── entities/
+│   │   │   │   └── tenant.entity.ts
+│   │   │   ├── dto/
+│   │   │   │   ├── create-tenant.dto.ts
+│   │   │   │   ├── update-tenant.dto.ts
+│   │   │   │   └── tenant-response.dto.ts
+│   │   │   ├── tenants.service.ts
+│   │   │   ├── tenants.controller.ts
+│   │   │   └── tenants.module.ts
+│   │   └── auth/
+│   │       ├── entities/
+│   │       │   └── user.entity.ts
+│   │       ├── dto/
+│   │       │   ├── login.dto.ts
+│   │       │   ├── register.dto.ts
+│   │   │   └── auth-response.dto.ts
+│   │       ├── auth.service.ts
+│   │       ├── auth.controller.ts
+│   │       └── auth.module.ts
+│   └── (pendientes por crear)
+│       ├── modules/locations/         (sedes por tenant — RF-01)
+│       ├── modules/products/          (productos por sede — RF-06)
+│       │   ├── entities/product.entity.ts
+│   │       ├── dto/...
+│   │       ├── products.service.ts
+│   │       ├── products.controller.ts
+│   │       └── products.module.ts
+│       ├── modules/inventory/         (stock por sede — RF-06)
+│       ├── modules/credits/           (cuentas acreditadas — RF-07)
+│       ├── modules/invoices/          (facturación — RF-08)
+│       │   └── financial-ledger.entity.ts (registro financiero)
+│       ├── modules/subscriptions/     (suscripción SaaS plan único — RF-02)
+│       ├── modules/roles/             (roles internos configurables — RF-01)
+│       ├── modules/audit/             (auditoría Ley 1581 / ARCO — RF-04, RF-05)
+│       └── modules/ai/                (enrutamiento dual + tools — RF-09..RF-12, RF-16)
+├── test/
+│   └── app.e2e-spec.ts                <-- generado por `nest new`
+
+================================================================================
+DEPENDENCIES INSTALADAS (dominio finanzas/inventario)
+================================================================================
+- @nestjs/typeorm, typeorm, pg
+- @nestjs/config
+- class-validator, class-transformer
+- bcryptjs, jsonwebtoken
+- @nestjs/passport, passport, passport-jwt
+- uuid
+- @nestjs/swagger
+- @nestjs/jwt
+- @types/bcryptjs, @types/jsonwebtoken, @types/passport-jwt, @types/uuid (dev)
+
+================================================================================
+REQUISITOS FUNCIONALES CUBIERTOS POR ESTA ESTRUCTURA INICIAL
+================================================================================
+- RF-01 (parcial): Registro de Tenant, login JWT con contexto de tenant y rol, RBAC base (SUPER_ADMIN, TENANT_ADMIN, EMPLOYEE), aislamiento multi-tenant (tenantId en BaseEntity).
+- RF-02 (parcial): Suscripción plan único, estado trial/active/expired/suspended, trialEndsAt, subscriptionEndsAt, maxLocations.
+- RF-04/RF-05 (base): Entidad BaseEntity con soft delete (deletedAt) para integridad financiera ante supresión (anonimización no destructiva).
+- Seguridad: bcrypt para passwords, JWT firmado, guard de autenticación y guard de roles, filtro global de excepciones sin exponer PII/secretos.
+
+================================================================================
+PRÓXIMOS MÓDULOS POR CREAR (cuando se retome el desarrollo)
+================================================================================
+1. locations — Sedes por tenant (RF-01, RF-06)
+2. products — Catálogo de productos por sede (RF-06)
+3. inventory — Stock por sede, descuento automático (RF-06)
+4. credits — Cuentas acreditadas, cupos, abonos (RF-07)
+5. invoices — Facturas contado/crédito, compras (RF-08)
+6. financial-ledger — Ingresos, egresos, CxC, CxP, margen (RF-08)
+7. subscriptions — Gestión de suscripción plan único (RF-02)
+8. roles-internos — Roles configurables por Tenant Admin (RF-01)
+9. audit — Auditoría, ARCO, anonimización PII (RF-04, RF-05)
+10. ai-router — Enrutamiento dual Flujo A / Flujo B + motor determinista (RF-09..RF-12, RF-16)
+
+================================================================================

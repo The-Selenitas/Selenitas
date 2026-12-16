@@ -1,0 +1,57 @@
+import { Entity, Column, Index, OneToMany } from 'typeorm';
+import { BaseEntity } from '../../../database/base.entity.js';
+
+/**
+ * Empresa (Tenant) del SaaS Arkad.
+ *
+ * Cada tenant representa un comercio independiente (tienda, panadería,
+ * cafetería, licorería). El aislamiento multi-tenant se aplica sobre todas
+ * las demás entidades mediante el campo `tenantId`.
+ */
+@Entity('tenants')
+export class TenantEntity extends BaseEntity {
+  @Column({ type: 'varchar', length: 150 })
+  name: string; // Nombre comercial
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  legalName: string | null; // Razón social
+
+  @Column({ type: 'varchar', length: 20, unique: true })
+  @Index({ unique: true })
+  nit: string; // Número de identificación tributaria
+
+  @Column({ type: 'varchar', length: 150, unique: true })
+  @Index({ unique: true })
+  email: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  phone: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  address: string | null;
+
+  @Column({
+    type: 'enum',
+    enum: ['trial', 'active', 'expired', 'suspended'],
+    default: 'trial',
+  })
+  status: 'trial' | 'active' | 'expired' | 'suspended';
+
+  @Column({ type: 'varchar', length: 50, default: 'plan_unico' })
+  plan: string; // Plan único en el MVP
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  trialEndsAt: Date | null; // Fin de prueba gratuita de 3 días
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  subscriptionEndsAt: Date | null; // Fin de suscripción activa
+
+  @Column({ type: 'int', default: 1 })
+  maxLocations: number; // Cupo de sedes permitido
+
+  @Column({ type: 'varchar', length: 50, default: 'general' })
+  visualTheme: string; // Motivo visual predefinido
+
+  @OneToMany(() => TenantEntity, (tenant) => tenant.id)
+  locations: TenantEntity[];
+}

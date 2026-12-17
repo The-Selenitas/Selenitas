@@ -8,7 +8,7 @@ on:
 
 jobs:
   backend:
-    name: Backend (lint, build, test)
+    name: build-and-test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -37,7 +37,7 @@ jobs:
         run: npm run test
 
   frontend:
-    name: Frontend (lint, build, test)
+    name: lint-and-typecheck
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -82,3 +82,33 @@ jobs:
 
       - name: Run Gitleaks
         run: gitleaks detect --no-git --redact --verbose
+
+  audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: selenitas-back/.nvmrc
+          cache: npm
+          cache-dependency-path: selenitas-back/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: selenitas-back
+        run: npm ci --legacy-peer-deps
+
+      - name: Audit backend dependencies
+        working-directory: selenitas-back
+        run: npm audit --audit-level=critical
+
+      - name: Install frontend dependencies
+        working-directory: selenitas-front
+        run: npm ci
+
+      - name: Audit frontend dependencies
+        working-directory: selenitas-front
+        run: npm audit --audit-level=critical

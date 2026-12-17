@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { UserEntity } from './entities/user.entity.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -36,7 +36,7 @@ export class AuthService {
 
   async login(dto: LoginDto): Promise<AuthResponseDto> {
     const user = await this.usersRepository.findOne({
-      where: { email: dto.email, deletedAt: null },
+      where: { email: dto.email, deletedAt: IsNull() },
     });
 
     if (!user || !user.isActive) {
@@ -56,7 +56,7 @@ export class AuthService {
 
   async register(dto: RegisterDto): Promise<AuthResponseDto> {
     const exists = await this.usersRepository.findOne({
-      where: { email: dto.email, deletedAt: null },
+      where: { email: dto.email, deletedAt: IsNull() },
     });
     if (exists) {
       throw new ConflictException('El correo electrónico ya está registrado.');
@@ -66,11 +66,12 @@ export class AuthService {
     // (validación simplificada; se refina con el guard del caller en el controller)
     const passwordHash = await bcrypt.hash(
       dto.password,
-      this.configService.get('bcrypt.saltRounds'),
+      this.configService.get<number>('bcrypt.saltRounds') ?? 12,
     );
 
     const user = this.usersRepository.create({
-      ...dto,
+      name: dto.name,
+      email: dto.email,
       password: passwordHash,
       role: dto.role ?? 'EMPLOYEE',
       tenantId: dto.tenantId ?? null,
@@ -96,7 +97,7 @@ export class AuthService {
     }
 
     const user = await this.usersRepository.findOne({
-      where: { id: payload.sub, deletedAt: null },
+      where: { id: payload.sub, deletedAt: IsNull() },
     });
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Usuario no encontrado o inactivo.');
@@ -107,7 +108,7 @@ export class AuthService {
 
   async validateUserById(id: string): Promise<UserEntity | null> {
     return this.usersRepository.findOne({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: IsNull() },
     });
   }
 

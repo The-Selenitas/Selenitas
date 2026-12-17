@@ -28,7 +28,7 @@ export class UserEntity extends BaseEntity {
   role: 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'EMPLOYEE';
 
   @Column({ name: 'tenant_id', type: 'uuid', nullable: true })
-  tenantId: string | null;
+  declare tenantId: string | null;
 
   @ManyToOne(() => TenantEntity)
   @JoinColumn({ name: 'tenant_id' })

@@ -4,7 +4,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { TenantEntity } from './entities/tenant.entity.js';
 import { CreateTenantDto } from './dto/create-tenant.dto.js';
 import { UpdateTenantDto } from './dto/update-tenant.dto.js';
@@ -47,7 +47,7 @@ export class TenantsService {
 
   async findAll(): Promise<TenantResponseDto[]> {
     const tenants = await this.tenantsRepository.find({
-      where: { deletedAt: null },
+      where: { deletedAt: IsNull() },
       order: { createdAt: 'DESC' },
     });
     return tenants.map((t) => new TenantResponseDto(t));
@@ -55,7 +55,7 @@ export class TenantsService {
 
   async findOne(id: string): Promise<TenantResponseDto> {
     const tenant = await this.tenantsRepository.findOne({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: IsNull() },
     });
     if (!tenant) {
       throw new NotFoundException('Tenant no encontrado.');
@@ -64,12 +64,12 @@ export class TenantsService {
   }
 
   async findOneByEmail(email: string): Promise<TenantEntity | null> {
-    return this.tenantsRepository.findOne({ where: { email, deletedAt: null } });
+    return this.tenantsRepository.findOne({ where: { email, deletedAt: IsNull() } });
   }
 
   async update(id: string, dto: UpdateTenantDto): Promise<TenantResponseDto> {
     const tenant = await this.tenantsRepository.findOne({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: IsNull() },
     });
     if (!tenant) {
       throw new NotFoundException('Tenant no encontrado.');
@@ -97,7 +97,7 @@ export class TenantsService {
 
   async remove(id: string): Promise<void> {
     const tenant = await this.tenantsRepository.findOne({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: IsNull() },
     });
     if (!tenant) {
       throw new NotFoundException('Tenant no encontrado.');
@@ -112,7 +112,7 @@ export class TenantsService {
    */
   async isSubscriptionActive(tenantId: string): Promise<boolean> {
     const tenant = await this.tenantsRepository.findOne({
-      where: { id: tenantId, deletedAt: null },
+      where: { id: tenantId, deletedAt: IsNull() },
     });
     if (!tenant) {
       throw new NotFoundException('Tenant no encontrado.');

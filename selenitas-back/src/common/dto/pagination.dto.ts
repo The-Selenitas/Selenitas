@@ -1,5 +1,5 @@
-import { IsInt, IsOptional, Min, Max, Type } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { IsInt, IsOptional, Min, Max } from 'class-validator';
+import { Type } from 'class-transformer';
 
 /**
  * DTO de paginación estándar para listados del dominio.

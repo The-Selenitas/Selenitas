@@ -15,4 +15,4 @@ import configuration from './configuration.js';
   providers: [ConfigService],
   exports: [ConfigService],
 })
-export class ConfigModule {}
+export class AppConfigModule {}

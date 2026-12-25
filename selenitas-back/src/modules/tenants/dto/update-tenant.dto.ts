@@ -6,9 +6,9 @@ import {
   IsInt,
   Min,
   Max,
-  Type,
   IsDateString,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { TenantStatus } from './create-tenant.dto.js';
 
 export class UpdateTenantDto {

@@ -23,3 +23,25 @@ export const TENANT_LEVEL_ROLES: Role[] = [
   Roles.TENANT_ADMIN,
   Roles.EMPLOYEE,
 ];
+
+/** Permisos base derivados del rol (la autorización final siempre es server-side). */
+export const ROLE_PERMISSIONS: Record<Role, string[]> = {
+  SUPER_ADMIN: [
+    'tenants:read',
+    'tenants:write',
+    'tenants:status',
+    'branches:read',
+    'branches:create',
+    'branches:update',
+    'branches:delete',
+  ],
+  TENANT_ADMIN: [
+    'tenants:read',
+    'tenants:update',
+    'branches:read',
+    'branches:create',
+    'branches:update',
+    'branches:delete',
+  ],
+  EMPLOYEE: ['branches:read'],
+};

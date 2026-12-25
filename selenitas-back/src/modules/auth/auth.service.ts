@@ -1,32 +1,31 @@
 import {
   Injectable,
   UnauthorizedException,
-  NotFoundException,
   ConflictException,
-  Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { UserEntity } from './entities/user.entity.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
+import { AuthMeResponseDto } from './dto/auth-me-response.dto.js';
 import { ConfigService } from '@nestjs/config';
 import type { JwtPayload } from '../../common/guards/jwt.strategy.js';
+import { ErrorCodes } from '../../common/constants/error-codes.constant.js';
+import { ROLE_PERMISSIONS } from '../../common/constants/roles.constant.js';
 
 /**
- * Servicio de autenticación y autorización (RF-01).
+ * Servicio de autenticación y autorización (RF-01 / hu-017).
  *
- * Gestiona el login con JWT que incluye el contexto de Tenant y el rol del
- * usuario, permitiendo aislamiento multi-tenant y RBAC en cada request.
- * Las contraseñas se hashean con bcrypt (nunca en texto plano).
+ * Gestiona el login con JWT que incluye el contexto de Tenant, rol y permisos,
+ * permitiendo aislamiento multi-tenant y RBAC en cada request. Las contraseñas
+ * se hashean con bcrypt (nunca en texto plano).
  */
 @Injectable()
 export class AuthService {
-  private readonly logger = new Logger(AuthService.name);
-
   constructor(
     @InjectRepository(UserEntity)
     private readonly usersRepository: Repository<UserEntity>,
@@ -36,19 +35,22 @@ export class AuthService {
 
   async login(dto: LoginDto): Promise<AuthResponseDto> {
     const user = await this.usersRepository.findOne({
-      where: { email: dto.email, deletedAt: null },
+      where: { email: dto.email, deletedAt: IsNull() },
     });
 
     if (!user || !user.isActive) {
-      throw new UnauthorizedException('Credenciales inválidas.');
+      throw new UnauthorizedException({
+        code: ErrorCodes.INVALID_CREDENTIALS,
+        message: 'Credenciales inválidas.',
+      });
     }
 
-    const isPasswordValid = await bcrypt.compare(
-      dto.password,
-      user.password,
-    );
+    const isPasswordValid = await bcrypt.compare(dto.password, user.password);
     if (!isPasswordValid) {
-      throw new UnauthorizedException('Credenciales inválidas.');
+      throw new UnauthorizedException({
+        code: ErrorCodes.INVALID_CREDENTIALS,
+        message: 'Credenciales inválidas.',
+      });
     }
 
     return this.generateTokens(user);
@@ -56,21 +58,23 @@ export class AuthService {
 
   async register(dto: RegisterDto): Promise<AuthResponseDto> {
     const exists = await this.usersRepository.findOne({
-      where: { email: dto.email, deletedAt: null },
+      where: { email: dto.email, deletedAt: IsNull() },
     });
     if (exists) {
-      throw new ConflictException('El correo electrónico ya está registrado.');
+      throw new ConflictException({
+        code: ErrorCodes.TENANT_EMAIL_CONFLICT,
+        message: 'El correo electrónico ya está registrado.',
+      });
     }
 
-    // Solo un Super Admin puede crear otro Super Admin
-    // (validación simplificada; se refina con el guard del caller en el controller)
     const passwordHash = await bcrypt.hash(
       dto.password,
-      this.configService.get('bcrypt.saltRounds'),
+      this.configService.get<number>('bcrypt.saltRounds') ?? 12,
     );
 
     const user = this.usersRepository.create({
-      ...dto,
+      name: dto.name,
+      email: dto.email,
       password: passwordHash,
       role: dto.role ?? 'EMPLOYEE',
       tenantId: dto.tenantId ?? null,
@@ -88,18 +92,27 @@ export class AuthService {
         secret: this.configService.get('jwt.refreshSecret'),
       });
     } catch {
-      throw new UnauthorizedException('Refresh token inválido o expirado.');
+      throw new UnauthorizedException({
+        code: ErrorCodes.UNAUTHORIZED,
+        message: 'Refresh token inválido o expirado.',
+      });
     }
 
     if (payload.type !== 'refresh') {
-      throw new UnauthorizedException('Tipo de token inválido.');
+      throw new UnauthorizedException({
+        code: ErrorCodes.UNAUTHORIZED,
+        message: 'Tipo de token inválido.',
+      });
     }
 
     const user = await this.usersRepository.findOne({
-      where: { id: payload.sub, deletedAt: null },
+      where: { id: payload.sub, deletedAt: IsNull() },
     });
     if (!user || !user.isActive) {
-      throw new UnauthorizedException('Usuario no encontrado o inactivo.');
+      throw new UnauthorizedException({
+        code: ErrorCodes.UNAUTHORIZED,
+        message: 'Usuario no encontrado o inactivo.',
+      });
     }
 
     return this.generateTokens(user);
@@ -107,16 +120,44 @@ export class AuthService {
 
   async validateUserById(id: string): Promise<UserEntity | null> {
     return this.usersRepository.findOne({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: IsNull() },
+    });
+  }
+
+  async me(payload: JwtPayload): Promise<AuthMeResponseDto> {
+    const user = await this.validateUserById(payload.sub);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException({
+        code: ErrorCodes.UNAUTHORIZED,
+        message: 'Usuario no encontrado o inactivo.',
+      });
+    }
+    return new AuthMeResponseDto({
+      id: user.id,
+      email: user.email,
+      fullName: user.name,
+      role: user.role,
+      tenantId: user.tenantId,
+      tenantSchema: payload.tenantSchema ?? null,
+      branchId: payload.branchId ?? null,
+      permissions: payload.permissions ?? [],
     });
   }
 
   private generateTokens(user: UserEntity): AuthResponseDto {
+    // Esquema determinista ADR-001: tenant_<16 hex del UUID>
+    const tenantSchema = user.tenantId
+      ? `tenant_${user.tenantId.replace(/-/g, '').slice(0, 16)}`
+      : null;
+
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
       role: user.role,
       tenantId: user.tenantId,
+      tenantSchema,
+      branchId: null,
+      permissions: [...ROLE_PERMISSIONS[user.role]],
       type: 'access',
     };
 
@@ -140,10 +181,12 @@ export class AuthService {
       refreshToken,
       user: {
         id: user.id,
-        name: user.name,
         email: user.email,
+        fullName: user.name,
         role: user.role,
         tenantId: user.tenantId,
+        branchId: null,
+        permissions: payload.permissions ?? [],
       },
     });
   }

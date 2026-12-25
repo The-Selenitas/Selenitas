@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  BadRequestExceptionOptions,
-} from '@nestjs/common';
+import { BadRequestException, HttpExceptionOptions } from '@nestjs/common';
 
 /**
  * Excepción de reglas de negocio del dominio (400 Bad Request).
@@ -13,7 +10,7 @@ import {
  * - Tenant o sede no encontrada / no autorizada.
  */
 export class BusinessException extends BadRequestException {
-  constructor(message: string, options?: BadRequestExceptionOptions) {
+  constructor(message: string, options?: HttpExceptionOptions) {
     super(message, options);
   }
 }

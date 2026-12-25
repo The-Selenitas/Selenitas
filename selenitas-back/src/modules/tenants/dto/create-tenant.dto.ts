@@ -48,7 +48,7 @@ export class CreateTenantDto {
   @Max(50)
   @Type(() => Number)
   @IsOptional()
-  maxLocations?: number = 1;
+  maxLocations?: number = 3;
 
   @IsString()
   @IsOptional()

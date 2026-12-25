@@ -46,8 +46,8 @@ export class TenantEntity extends BaseEntity {
   @Column({ type: 'timestamp with time zone', nullable: true })
   subscriptionEndsAt: Date | null; // Fin de suscripción activa
 
-  @Column({ type: 'int', default: 1 })
-  maxLocations: number; // Cupo de sedes permitido
+  @Column({ type: 'int', default: 3 })
+  maxLocations: number; // Cupo de sedes permitido (default 3, hu-002 / ADR-001)
 
   @Column({ type: 'varchar', length: 50, default: 'general' })
   visualTheme: string; // Motivo visual predefinido

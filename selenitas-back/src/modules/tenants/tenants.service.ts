@@ -12,6 +12,7 @@ import { UpdateTenantDto } from './dto/update-tenant.dto.js';
 import { TenantResponseDto } from './dto/tenant-response.dto.js';
 import type { JwtPayload } from '../../common/guards/jwt.strategy.js';
 import { ErrorCodes } from '../../common/constants/error-codes.constant.js';
+import { BUSINESS_RULES } from '../../common/constants/business-rules.constant.js';
 
 /**
  * Servicio de Tenants - lógica de negocio de empresas y suscripción SaaS.
@@ -54,7 +55,7 @@ export class TenantsService {
     const tenant = this.tenantsRepository.create({
       ...dto,
       status: dto.status ?? 'trial',
-      maxLocations: dto.maxLocations ?? 1,
+      maxLocations: dto.maxLocations ?? BUSINESS_RULES.DEFAULT_MAX_BRANCHES,
       visualTheme: dto.visualTheme ?? 'general',
     });
 
@@ -171,5 +172,19 @@ export class TenantsService {
   /** Devuelve true si el tenant solo permite lectura por vencimiento. */
   async isReadOnly(tenantId: string): Promise<boolean> {
     return !(await this.isSubscriptionActive(tenantId));
+  }
+
+  /** Cupo de sedes asignado al tenant (default 3, ajustable por Super Admin). */
+  async getMaxBranches(tenantId: string): Promise<number> {
+    const tenant = await this.tenantsRepository.findOne({
+      where: { id: tenantId, deletedAt: IsNull() },
+    });
+    if (!tenant) {
+      throw new NotFoundException({
+        code: ErrorCodes.RESOURCE_NOT_FOUND,
+        message: 'Tenant no encontrado.',
+      });
+    }
+    return tenant.maxLocations ?? BUSINESS_RULES.DEFAULT_MAX_BRANCHES;
   }
 }

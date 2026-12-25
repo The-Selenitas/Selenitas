@@ -6,13 +6,14 @@ import {
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../decorators/roles.decorator.js';
 import type { Role } from '../constants/roles.constant.js';
+import { ErrorCodes } from '../constants/error-codes.constant.js';
 
 /**
  * Guard de autorización por roles (RBAC).
  *
  * Valida que el rol del usuario autenticado esté incluido en los roles
  * permitidos del endpoint (definidos con @Roles(...)). Si el usuario no tiene
- * ninguno de los roles requeridos, lanza 403 Forbidden.
+ * ninguno de los roles requeridos, lanza `403 FORBIDDEN`.
  *
  * Este guard debe usarse siempre después de JwtAuthGuard.
  */
@@ -35,14 +36,17 @@ export class RolesGuard {
     const user = request.user;
 
     if (!user || !user.role) {
-      throw new ForbiddenException('Acceso denegado: usuario sin rol asignado.');
+      throw new ForbiddenException({
+        code: ErrorCodes.FORBIDDEN,
+        message: 'Acceso denegado: usuario sin rol asignado.',
+      });
     }
 
-    const hasRole = requiredRoles.includes(user.role as Role);
-    if (!hasRole) {
-      throw new ForbiddenException(
-        `Acceso denegado: se requiere uno de los roles ${requiredRoles.join(', ')}.`,
-      );
+    if (!requiredRoles.includes(user.role as Role)) {
+      throw new ForbiddenException({
+        code: ErrorCodes.FORBIDDEN,
+        message: `Acceso denegado: se requiere uno de los roles ${requiredRoles.join(', ')}.`,
+      });
     }
 
     return true;

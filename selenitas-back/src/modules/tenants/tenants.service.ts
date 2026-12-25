@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
@@ -9,12 +10,16 @@ import { TenantEntity } from './entities/tenant.entity.js';
 import { CreateTenantDto } from './dto/create-tenant.dto.js';
 import { UpdateTenantDto } from './dto/update-tenant.dto.js';
 import { TenantResponseDto } from './dto/tenant-response.dto.js';
+import type { JwtPayload } from '../../common/guards/jwt.strategy.js';
+import { ErrorCodes } from '../../common/constants/error-codes.constant.js';
 
 /**
- * Servicio de Tenants — lógica de negocio de empresas y suscripción SaaS.
+ * Servicio de Tenants - lógica de negocio de empresas y suscripción SaaS.
  *
  * Atiende RF-01 (registro/activación de Tenant, gestión de sedes, cupos) y
  * RF-02 (suscripción plan único, prueba de 3 días, avisos de vencimiento).
+ * Aplica aislamiento multi-tenant: un usuario de Tenant solo puede operar
+ * sobre su propio `tenantId` resolviendo el contexto desde el JWT.
  */
 @Injectable()
 export class TenantsService {
@@ -23,15 +28,27 @@ export class TenantsService {
     private readonly tenantsRepository: Repository<TenantEntity>,
   ) {}
 
+  private assertTenantAccess(id: string, user?: JwtPayload): void {
+    if (!user || user.role === 'SUPER_ADMIN') {
+      return;
+    }
+    if (user.tenantId !== id) {
+      throw new ForbiddenException({
+        code: ErrorCodes.FORBIDDEN,
+        message: 'Acceso denegado: el tenant solicitado no corresponde a su cuenta.',
+      });
+    }
+  }
+
   async create(dto: CreateTenantDto): Promise<TenantResponseDto> {
-    // Validar unicidad de email y nit a nivel de negocio
     const exists = await this.tenantsRepository.findOne({
       where: [{ email: dto.email }, { nit: dto.nit }],
     });
     if (exists) {
-      throw new ConflictException(
-        'Ya existe un tenant con ese correo electrónico o NIT.',
-      );
+      throw new ConflictException({
+        code: ErrorCodes.TENANT_EMAIL_CONFLICT,
+        message: 'Ya existe un tenant con ese correo electrónico o NIT.',
+      });
     }
 
     const tenant = this.tenantsRepository.create({
@@ -53,40 +70,54 @@ export class TenantsService {
     return tenants.map((t) => new TenantResponseDto(t));
   }
 
-  async findOne(id: string): Promise<TenantResponseDto> {
+  async findOne(id: string, user?: JwtPayload): Promise<TenantResponseDto> {
+    this.assertTenantAccess(id, user);
     const tenant = await this.tenantsRepository.findOne({
       where: { id, deletedAt: IsNull() },
     });
     if (!tenant) {
-      throw new NotFoundException('Tenant no encontrado.');
+      throw new NotFoundException({
+        code: ErrorCodes.RESOURCE_NOT_FOUND,
+        message: 'Tenant no encontrado.',
+      });
     }
     return new TenantResponseDto(tenant);
   }
 
   async findOneByEmail(email: string): Promise<TenantEntity | null> {
-    return this.tenantsRepository.findOne({ where: { email, deletedAt: IsNull() } });
+    return this.tenantsRepository.findOne({
+      where: { email, deletedAt: IsNull() },
+    });
   }
 
-  async update(id: string, dto: UpdateTenantDto): Promise<TenantResponseDto> {
+  async update(
+    id: string,
+    dto: UpdateTenantDto,
+    user?: JwtPayload,
+  ): Promise<TenantResponseDto> {
+    this.assertTenantAccess(id, user);
     const tenant = await this.tenantsRepository.findOne({
       where: { id, deletedAt: IsNull() },
     });
     if (!tenant) {
-      throw new NotFoundException('Tenant no encontrado.');
+      throw new NotFoundException({
+        code: ErrorCodes.RESOURCE_NOT_FOUND,
+        message: 'Tenant no encontrado.',
+      });
     }
 
-    // Si se cambia email o nit, verificar que no colisione con otro tenant
     if (dto.email || dto.nit) {
-      const conditions: any[] = [];
+      const conditions = [];
       if (dto.email) conditions.push({ email: dto.email });
       if (dto.nit) conditions.push({ nit: dto.nit });
       const exists = await this.tenantsRepository.findOne({
         where: conditions,
       });
       if (exists && exists.id !== id) {
-        throw new ConflictException(
-          'El correo electrónico o NIT ya está en uso por otro tenant.',
-        );
+        throw new ConflictException({
+          code: ErrorCodes.TENANT_EMAIL_CONFLICT,
+          message: 'El correo electrónico o NIT ya está en uso por otro tenant.',
+        });
       }
     }
 
@@ -100,7 +131,10 @@ export class TenantsService {
       where: { id, deletedAt: IsNull() },
     });
     if (!tenant) {
-      throw new NotFoundException('Tenant no encontrado.');
+      throw new NotFoundException({
+        code: ErrorCodes.RESOURCE_NOT_FOUND,
+        message: 'Tenant no encontrado.',
+      });
     }
     await this.tenantsRepository.softRemove(tenant);
   }
@@ -115,30 +149,26 @@ export class TenantsService {
       where: { id: tenantId, deletedAt: IsNull() },
     });
     if (!tenant) {
-      throw new NotFoundException('Tenant no encontrado.');
+      throw new NotFoundException({
+        code: ErrorCodes.RESOURCE_NOT_FOUND,
+        message: 'Tenant no encontrado.',
+      });
     }
-
     if (tenant.status === 'suspended') {
       return false;
     }
 
     const now = new Date();
-
     if (tenant.status === 'trial') {
       return !!tenant.trialEndsAt && tenant.trialEndsAt > now;
     }
-
     if (tenant.status === 'active') {
       return !!tenant.subscriptionEndsAt && tenant.subscriptionEndsAt > now;
     }
-
     return false;
   }
 
-  /**
-   * Devuelve true si el tenant solo permite lectura por vencimiento de
-   * suscripción o prueba (caso borde RF-06 #6).
-   */
+  /** Devuelve true si el tenant solo permite lectura por vencimiento. */
   async isReadOnly(tenantId: string): Promise<boolean> {
     return !(await this.isSubscriptionActive(tenantId));
   }

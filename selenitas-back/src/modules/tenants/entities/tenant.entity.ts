@@ -18,12 +18,16 @@ export class TenantEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 150 })
   name: string; // Nombre comercial
 
+  @Column({ type: 'varchar', length: 64, unique: true })
+  @Index({ unique: true })
+  slug: string; // Identificador público único (contratos_api.md §7.1)
+
   @Column({ type: 'varchar', length: 150, nullable: true })
   legalName: string | null; // Razón social
 
-  @Column({ type: 'varchar', length: 20, unique: true })
+  @Column({ type: 'varchar', length: 30, unique: true, nullable: true })
   @Index({ unique: true })
-  nit: string; // Número de identificación tributaria
+  nit: string | null; // Número de identificación tributaria (opcional en registro)
 
   @Column({ type: 'varchar', length: 150, unique: true })
   @Index({ unique: true })

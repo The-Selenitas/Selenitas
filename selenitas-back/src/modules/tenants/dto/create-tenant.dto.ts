@@ -7,8 +7,10 @@ import {
   Min,
   Max,
   IsDateString,
+  Matches,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { TENANT_SLUG_REGEX } from '../../../common/constants/error-codes.constant.js';
 import { Type } from 'class-transformer';
 import {
   BUSINESS_TYPES,
@@ -26,6 +28,12 @@ export enum TenantStatus {
 export class CreateTenantDto {
   @IsString()
   name: string;
+
+  @ApiPropertyOptional({ pattern: String(TENANT_SLUG_REGEX) })
+  @IsString()
+  @Matches(TENANT_SLUG_REGEX)
+  @IsOptional()
+  slug?: string;
 
   @IsString()
   @IsOptional()

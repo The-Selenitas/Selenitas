@@ -33,6 +33,19 @@ export class TenantsService {
     private readonly tenantsRepository: Repository<TenantEntity>,
   ) {}
 
+  /** Genera un slug público válido a partir del nombre comercial (contratos_api.md §7.1). */
+  private slugify(name: string): string {
+    return (
+      name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 64) || 'tenant'
+    );
+  }
+
   private assertTenantAccess(id: string, user?: JwtPayload): void {
     if (!user || user.role === 'SUPER_ADMIN') {
       return;
@@ -46,19 +59,27 @@ export class TenantsService {
   }
 
   async create(dto: CreateTenantDto): Promise<TenantResponseDto> {
+    const conditions: Array<{ email?: string; nit?: string; slug?: string }> = [
+      { email: dto.email },
+    ];
+    if (dto.nit) conditions.push({ nit: dto.nit });
+    const slug = dto.slug ?? this.slugify(dto.name);
+    conditions.push({ slug });
+
     const exists = await this.tenantsRepository.findOne({
-      where: [{ email: dto.email }, { nit: dto.nit }],
+      where: conditions,
     });
     if (exists) {
       throw new ConflictException({
-        code: ErrorCodes.TENANT_EMAIL_CONFLICT,
-        message: 'Ya existe un tenant con ese correo electrónico o NIT.',
+        code: exists.slug === slug ? ErrorCodes.TENANT_SLUG_CONFLICT : ErrorCodes.TENANT_EMAIL_CONFLICT,
+        message: 'Ya existe un tenant con ese slug, correo electrónico o NIT.',
       });
     }
 
     const businessType = dto.businessType ?? DEFAULT_BUSINESS_TYPE;
     const tenant = this.tenantsRepository.create({
       ...dto,
+      slug,
       status: dto.status ?? 'trial',
       maxLocations: dto.maxLocations ?? BUSINESS_RULES.DEFAULT_MAX_BRANCHES,
       businessType,

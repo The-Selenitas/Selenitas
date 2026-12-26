@@ -18,13 +18,17 @@ export class TenantResponseDto {
   @Expose()
   name: string;
 
+  @ApiProperty({ description: 'Slug público único del tenant' })
+  @Expose()
+  slug: string;
+
   @ApiPropertyOptional({ nullable: true })
   @Expose()
   legalName: string | null;
 
-  @ApiProperty()
+  @ApiPropertyOptional({ nullable: true })
   @Expose()
-  nit: string;
+  nit: string | null;
 
   @ApiProperty()
   @Expose()

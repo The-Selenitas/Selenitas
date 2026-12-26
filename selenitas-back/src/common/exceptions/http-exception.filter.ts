@@ -19,6 +19,7 @@ const HTTP_STATUS_PHRASES: Record<number, string> = {
   422: 'Unprocessable Entity',
   429: 'Too Many Requests',
   500: 'Internal Server Error',
+  503: 'Service Unavailable',
 };
 
 interface ValidationDetail {

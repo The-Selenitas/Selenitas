@@ -1,0 +1,23 @@
+# Entorno local de PostgreSQL para Arkad (synchronize: false + migraciones TypeORM).
+# Uso: docker compose up -d && npm run migration:run
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: arkad-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-postgres}
+      POSTGRES_DB: ${DATABASE_DATABASE:-arkad}
+    ports:
+      - "${DATABASE_PORT:-5432}:5432"
+    volumes:
+      - arkad_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USERNAME:-postgres} -d ${DATABASE_DATABASE:-arkad}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  arkad_pgdata:

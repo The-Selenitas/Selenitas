@@ -1,5 +1,10 @@
 import { Entity, Column, Index, OneToMany } from 'typeorm';
 import { BaseEntity } from '../../../database/base.entity.js';
+import {
+  BUSINESS_TYPES,
+  DEFAULT_BUSINESS_TYPE,
+  type BusinessType,
+} from '../../../common/constants/business-type.constant.js';
 
 /**
  * Empresa (Tenant) del SaaS Arkad.
@@ -49,8 +54,16 @@ export class TenantEntity extends BaseEntity {
   @Column({ type: 'int', default: 3 })
   maxLocations: number; // Cupo de sedes permitido (default 3, hu-002 / ADR-001)
 
+  @Column({
+    name: 'business_type',
+    type: 'enum',
+    enum: BUSINESS_TYPES,
+    default: DEFAULT_BUSINESS_TYPE,
+  })
+  businessType: BusinessType; // Motivo visual elegido por tipo de negocio (hu-004)
+
   @Column({ type: 'varchar', length: 50, default: 'general' })
-  visualTheme: string; // Motivo visual predefinido
+  visualTheme: string; // Token de tema derivado de businessType
 
   @OneToMany(() => TenantEntity, (tenant) => tenant.id)
   locations: TenantEntity[];

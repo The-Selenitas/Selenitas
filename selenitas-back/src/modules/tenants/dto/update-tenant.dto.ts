@@ -9,7 +9,12 @@ import {
   IsDateString,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { TenantStatus } from './create-tenant.dto.js';
+import {
+  BUSINESS_TYPES,
+  type BusinessType,
+} from '../../../common/constants/business-type.constant.js';
 
 export class UpdateTenantDto {
   @IsString()
@@ -47,6 +52,12 @@ export class UpdateTenantDto {
   @IsOptional()
   maxLocations?: number;
 
+  @ApiPropertyOptional({ enum: BUSINESS_TYPES })
+  @IsEnum(BUSINESS_TYPES)
+  @IsOptional()
+  businessType?: BusinessType;
+
+  @ApiPropertyOptional({ example: 'panaderia' })
   @IsString()
   @IsOptional()
   visualTheme?: string;

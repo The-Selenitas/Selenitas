@@ -8,7 +8,13 @@ import {
   Max,
   IsDateString,
 } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import {
+  BUSINESS_TYPES,
+  DEFAULT_BUSINESS_TYPE,
+  type BusinessType,
+} from '../../../common/constants/business-type.constant.js';
 
 export enum TenantStatus {
   TRIAL = 'trial',
@@ -50,9 +56,15 @@ export class CreateTenantDto {
   @IsOptional()
   maxLocations?: number = 3;
 
+  @ApiPropertyOptional({ enum: BUSINESS_TYPES, default: DEFAULT_BUSINESS_TYPE })
+  @IsEnum(BUSINESS_TYPES)
+  @IsOptional()
+  businessType?: BusinessType = DEFAULT_BUSINESS_TYPE;
+
+  @ApiPropertyOptional({ example: 'general' })
   @IsString()
   @IsOptional()
-  visualTheme?: string = 'general';
+  visualTheme?: string;
 
   @IsDateString()
   @IsOptional()

@@ -13,6 +13,10 @@ import { TenantResponseDto } from './dto/tenant-response.dto.js';
 import type { JwtPayload } from '../../common/guards/jwt.strategy.js';
 import { ErrorCodes } from '../../common/constants/error-codes.constant.js';
 import { BUSINESS_RULES } from '../../common/constants/business-rules.constant.js';
+import {
+  BUSINESS_THEME_BY_TYPE,
+  DEFAULT_BUSINESS_TYPE,
+} from '../../common/constants/business-type.constant.js';
 
 /**
  * Servicio de Tenants - lógica de negocio de empresas y suscripción SaaS.
@@ -52,11 +56,13 @@ export class TenantsService {
       });
     }
 
+    const businessType = dto.businessType ?? DEFAULT_BUSINESS_TYPE;
     const tenant = this.tenantsRepository.create({
       ...dto,
       status: dto.status ?? 'trial',
       maxLocations: dto.maxLocations ?? BUSINESS_RULES.DEFAULT_MAX_BRANCHES,
-      visualTheme: dto.visualTheme ?? 'general',
+      businessType,
+      visualTheme: dto.visualTheme ?? BUSINESS_THEME_BY_TYPE[businessType],
     });
 
     const saved = await this.tenantsRepository.save(tenant);
@@ -123,6 +129,9 @@ export class TenantsService {
     }
 
     Object.assign(tenant, dto);
+    if (dto.businessType && !dto.visualTheme) {
+      tenant.visualTheme = BUSINESS_THEME_BY_TYPE[dto.businessType];
+    }
     const saved = await this.tenantsRepository.save(tenant);
     return new TenantResponseDto(saved);
   }

@@ -25,12 +25,16 @@ export interface JwtPayload {
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(configService: ConfigService) {
+    const secret = configService.get<string>('jwt.secret');
+    if (!secret || secret.length < 32) {
+      throw new Error(
+        'jwt.secret (JWT_SECRET) no está configurado o es demasiado corto (mínimo 32 caracteres).',
+      );
+    }
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey:
-        configService.get<string>('jwt.secret') ??
-        'default-secret-change-in-production',
+      secretOrKey: secret,
     });
   }
 
@@ -47,10 +51,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         message: 'Token con contexto de usuario inválido.',
       });
     }
-    if (
-      payload.tenantSchema &&
-      !isValidTenantSchema(payload.tenantSchema)
-    ) {
+    if (payload.tenantSchema && !isValidTenantSchema(payload.tenantSchema)) {
       throw new UnauthorizedException({
         code: 'UNAUTHORIZED',
         message: 'Esquema de tenant inválido.',

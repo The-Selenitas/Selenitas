@@ -1,7 +1,7 @@
 {
   "name": "selenitas-back",
   "version": "0.0.1",
-  "description": "",
+  "description": "Backend multi-tenant de Arkad / Selenitas (NestJS + TypeORM + PostgreSQL)",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
@@ -13,7 +13,8 @@
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
-    "start:prod": "node dist/main",
+    "start:prod": "node dist/main.js",
+    "openapi:export": "npm run build && node scripts/export-openapi.mjs",
     "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -23,7 +24,8 @@
     "typeorm": "node --env-file-if-exists=.env ./node_modules/typeorm/cli.js",
     "migration:run": "npm run build && npm run typeorm -- migration:run -d dist/database/data-source.js",
     "migration:revert": "npm run build && npm run typeorm -- migration:revert -d dist/database/data-source.js",
-    "migration:show": "npm run build && npm run typeorm -- migration:show -d dist/database/data-source.js"
+    "migration:show": "npm run build && npm run typeorm -- migration:show -d dist/database/data-source.js",
+    "migration:generate": "npm run build && npm run typeorm -- migration:generate -d dist/database/data-source.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.14",

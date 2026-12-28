@@ -31,7 +31,10 @@ export class UserEntity extends BaseEntity {
   declare tenantId: string | null;
 
   @ManyToOne(() => TenantEntity)
-  @JoinColumn({ name: 'tenant_id' })
+  @JoinColumn({
+    name: 'tenant_id',
+    foreignKeyConstraintName: 'FK_users_tenant',
+  })
   tenant: TenantEntity | null;
 
   @Column({ type: 'boolean', default: true })

@@ -46,7 +46,7 @@ describe('Autenticación JWT y RBAC por Tenant (hu-017)', () => {
 
   describe('JwtStrategy', () => {
     const strategy = new JwtStrategy({
-      get: () => 'test-jwt-secret',
+      get: () => 'test-jwt-secret-key-0123456789abcdef',
     } as any);
 
     const validPayload: JwtPayload = {

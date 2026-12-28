@@ -4,7 +4,9 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+    # Incluye ramas de trabajo para que los PRs apilados (stacked PRs) corran CI antes del retargeteo a develop.
+    # Nota: GitHub evalua este filtro desde el ci.yml de la rama base del PR.
+    branches: [main, develop, 'feature/**', 'chore/**', 'fix/**']
 
 jobs:
   backend:

@@ -80,7 +80,7 @@ describe('Arkad API e2e (configuración HTTP, RBAC y Swagger, sin BD externa)', 
   it('propaga códigos de negocio del service (401 INVALID_CREDENTIALS)', async () => {
     const response = await http()
       .post(`/${API_GLOBAL_PREFIX}/auth/login`)
-      .send({ email: 'nadie@empresa.com', password: 'ClaveSegura123' })
+      .send({ email: 'nadie@empresa.com', password: 'mala' })
       .expect(401);
     expect(response.body.code).toBe(ErrorCodes.INVALID_CREDENTIALS);
   });

@@ -1,4 +1,4 @@
-import { Entity, Column, Index, OneToMany } from 'typeorm';
+import { Entity, Column, Index } from 'typeorm';
 import { BaseEntity } from '../../../database/base.entity.js';
 import {
   BUSINESS_TYPES,
@@ -68,7 +68,4 @@ export class TenantEntity extends BaseEntity {
 
   @Column({ type: 'varchar', length: 50, default: 'general' })
   visualTheme: string; // Token de tema derivado de businessType
-
-  @OneToMany(() => TenantEntity, (tenant) => tenant.id)
-  locations: TenantEntity[];
 }

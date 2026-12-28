@@ -34,5 +34,8 @@ Thumbs.db
 # Coverage
 coverage/
 
+# OpenAPI exportado (el artefacto versionado vive en selenitas-docs)
+openapi.generated.json
+
 # NestJS
 .nest-cli

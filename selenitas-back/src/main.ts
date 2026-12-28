@@ -1,33 +1,34 @@
-import { ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { configureHttpApp } from './config/app-setup.js';
 
-async function bootstrap() {
+async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
   });
 
-  app.setGlobalPrefix('api/v1');
-  app.enableCors();
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
+  configureHttpApp(app);
+  // Cierre ordenado de conexiones (TypeORM / Observe) ante SIGTERM/SIGINT en contenedores (Docker o AWS App Runner).
+  app.enableShutdownHooks();
+
+  const configService = app.get(ConfigService);
+  const port = configService.get<number>('port', 3001);
+  // 0.0.0.0 permite recibir tráfico en contenedores (AWS App Runner / Docker) sin proxy local.
+  await app.listen(port, '0.0.0.0');
+  Logger.log(
+    `Arkad API escuchando en http://localhost:${port}/api/v1 (Swagger en /api/docs)`,
+    'Bootstrap',
   );
-
-  // Swagger Code-First (03_diseno/contratos_api.md §2)
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Arkad API')
-    .setDescription('API multi-tenant de Arkad / Selenitas')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document);
-
-  await app.listen(process.env.PORT ?? 3000);
 }
-await bootstrap();
+
+try {
+  await bootstrap();
+} catch (error) {
+  new Logger('Bootstrap').error(
+    'No se pudo iniciar Arkad API (revisar variables de entorno y conexión).',
+    error instanceof Error ? error.stack : String(error),
+  );
+  process.exit(1);
+}

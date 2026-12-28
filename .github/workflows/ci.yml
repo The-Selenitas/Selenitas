@@ -4,7 +4,9 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+    # Incluye ramas de trabajo para que los PRs apilados (stacked PRs) corran CI antes del retargeteo a develop.
+    # GitHub evalua este filtro con el workflow del merge commit del PR (verificado en PR #9).
+    branches: [main, develop, 'feature/**', 'chore/**', 'fix/**']
 
 jobs:
   backend:
@@ -35,6 +37,9 @@ jobs:
 
       - name: Unit tests
         run: npm run test
+
+      - name: E2E tests
+        run: npm run test:e2e
 
   frontend:
     name: lint-and-typecheck

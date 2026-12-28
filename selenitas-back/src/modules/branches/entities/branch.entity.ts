@@ -1,10 +1,6 @@
-import {
-  Entity,
-  Column,
-  Index,
-  Unique,
-} from 'typeorm';
+import { Entity, Column, Index, JoinColumn, ManyToOne, Unique } from 'typeorm';
 import { BaseEntity } from '../../../database/base.entity.js';
+import { TenantEntity } from '../../tenants/entities/tenant.entity.js';
 
 /**
  * Sede de un Tenant (hu-002).
@@ -36,4 +32,12 @@ export class BranchEntity extends BaseEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
+
+  /** Tenant dueño de la sede (mapea la FK `FK_branches_tenant` de la migración). */
+  @ManyToOne(() => TenantEntity, { nullable: true })
+  @JoinColumn({
+    name: 'tenant_id',
+    foreignKeyConstraintName: 'FK_branches_tenant',
+  })
+  tenant?: TenantEntity | null;
 }

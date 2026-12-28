@@ -2,7 +2,8 @@
 
 API REST multi-tenant del SaaS **Arkad** (SaaS de inventario y finanzas para micro-PYMEs).
 
-- **Stack:** Node.js (LTS 24 en `.nvmrc`), NestJS 11, TypeScript `strict` (**ESM**: `"type": "module"`), TypeORM, PostgreSQL 16 (Docker local o Supabase), JWT + Passport, `@nestjs/swagger` (Code-First), `class-validator`, Vitest + Supertest, Oxlint.
+- **Stack:** Node.js (LTS 24 en `.nvmrc`), NestJS 11, TypeScript `strict` (**ESM**: `"type": "module"`), TypeORM, PostgreSQL 16 (Docker local o **Amazon RDS/Aurora PostgreSQL** en AWS), JWT + Passport, `@nestjs/swagger` (Code-First), `class-validator`, Vitest + Supertest, Oxlint.
+- **Despliegue objetivo en AWS:** `selenitas-front` (Next.js) en **AWS Amplify Hosting**, `selenitas-back` (este servicio NestJS) en **AWS App Runner** como contenedor Docker y base de datos en **Amazon RDS/Aurora PostgreSQL** (cumple el Enunciado: plataforma Cloud pública AWS con URL HTTPS pública).
 - **Convenciones oficiales:** repositorio [`selenitas-docs`](https://github.com/The-Selenitas/selenitas-docs):
   - `01_planificacion/workflow_estandares.md` — GitFlow, Conventional Commits, PRs, merge.
   - `03_diseno/contratos_api.md` — prefijo `/api/v1`, DTOs, catálogo de errores HTTP, OpenAPI.
@@ -20,7 +21,7 @@ npm ci --legacy-peer-deps
 #    Windows PowerShell: Copy-Item .env.example .env
 #    Linux/macOS:        cp .env.example .env
 
-# 3) Levantar PostgreSQL local (opcional si usas Supabase; requiere Docker)
+# 3) Levantar PostgreSQL local (opcional si apuntas a una BD remota en RDS; requiere Docker)
 docker compose up -d
 
 # 4) Aplicar migraciones versionadas (synchronize está prohibido)
@@ -39,8 +40,8 @@ Al arrancar en desarrollo (`PORT=3001` por defecto):
 | OpenAPI JSON | `http://localhost:3001/api/docs-json` |
 | OpenAPI YAML | `http://localhost:3001/api/docs-yaml` |
 
-> **Puertos y Nginx:** NestJS usa `3001` por defecto para no chocar con Next.js (`3000`).
-> En producción EC2, Nginx enruta `/` → Next.js `:3000` y `/api` → NestJS `:3001` (`workflow_estandares.md`).
+> **Puertos y despliegue en AWS:** NestJS usa `3001` por defecto en local para no chocar con Next.js (`3000`).
+> En producción no se usa EC2 ni Nginx manual: el frontend Next.js se sirve desde **AWS Amplify Hosting** y este backend corre como contenedor en **AWS App Runner**, que termina TLS y enruta el tráfico HTTPS al puerto del contenedor (`PORT` inyectado por la plataforma; la app escucha en `0.0.0.0`). Ver `workflow_estandares.md` §4.
 
 Si no tienes PostgreSQL corriendo puedes **igual correr todas las pruebas** (unitarias y e2e) sin base de datos: los e2e usan un `DataSource` simulado inyectado por Nest (`test/utils/test-app.ts`).
 
@@ -55,21 +56,39 @@ En **`NODE_ENV=production`** el proceso aborta con código de salida `1` (fail-f
 | Variable | Default | Reglas / notas |
 | --- | --- | --- |
 | `NODE_ENV` | `development` | `development`, `test` o `production`. En producción no se lee `.env` (`ignoreEnvFile`). |
-| `PORT` | `3001` | Entero `1..65535`. Se escucha en `0.0.0.0`. |
+| `PORT` | `3001` | Entero `1..65535`. Se escucha en `0.0.0.0`. En App Runner la plataforma inyecta `PORT` (por defecto `8080`) y el puerto del servicio debe coincidir con él. |
 | `DATABASE_HOST` / `DATABASE_PORT` | `localhost` / `5432` | Conexión a PostgreSQL por campos. |
 | `DATABASE_USERNAME` / `DATABASE_PASSWORD` / `DATABASE_DATABASE` | `postgres` / `postgres` / `arkad` | En producción `DATABASE_PASSWORD` (o `DATABASE_URL`) es obligatorio. |
-| `DATABASE_URL` | _(vacío)_ | Cadena `postgresql://...` o `postgres://...` completa; tiene prioridad sobre `host/port/username/password/database`. Útil para Supabase. |
-| `DATABASE_SSL` | `false` | Poner `true` cuando PostgreSQL/Supabase exija SSL. |
+| `DATABASE_URL` | _(vacío)_ | Cadena `postgresql://...` o `postgres://...` completa; tiene prioridad sobre `host/port/username/password/database`. Recomendada para apuntar al endpoint de Amazon RDS/Aurora (`...rds.amazonaws.com:5432/...`). |
+| `DATABASE_SSL` | `false` | Poner `true` para conectar a Amazon RDS/Aurora PostgreSQL con TLS. |
 | `TYPEORM_SYNCHRONIZE` | `false` | **Cualquier valor `true` aborta el arranque** en todos los entornos (ADR-001 §3). Además el código lo fuerza a `false`. |
 | `TYPEORM_MIGRATIONS_RUN` | `false` | Si es `true`, Nest ejecuta migraciones pendientes al arrancar. En normal se corren con `npm run migration:run`. |
 | `TYPEORM_LOGGING` | `false` | `true` registra queries SQL en consola. |
 | `JWT_SECRET` / `JWT_REFRESH_SECRET` | solo valores dev locales | Mínimo **32 caracteres**. En producción son obligatorios, distintos entre sí y no pueden ser valores de `.env.example` ni defaults. |
 | `JWT_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | `7d` / `30d` | Formato `<número><s\|m\|h\|d>` o segundos numéricos. |
 | `BCRYPT_SALT_ROUNDS` | `12` | Entero `4..14`. |
-| `CORS_ORIGIN` | `http://localhost:3000` | Lista de orígenes separados por coma. Si es `*`, se deshabilitan credenciales CORS; en producción `*` está **prohibido**. |
+| `CORS_ORIGIN` | `http://localhost:3000` | Lista de orígenes separados por coma. Si es `*`, se deshabilitan credenciales CORS; en producción `*` está **prohibido**. En AWS debe ser el dominio HTTPS de Amplify (ej. `https://<rama>.<app-id>.amplifyapp.com` o dominio propio). |
 | `SWAGGER_ENABLED` | `true` | `false` desactiva Swagger UI y endpoints JSON/YAML de documentación. |
 | `LLM_PROVIDER_URL` / `LLM_API_KEY` | _(vacío)_ | Integración LLM opcional (existe respaldo determinista). |
 | `OBSERVE_APP_KEY` / `OBSERVE_APP_SECRET` | _(vacío)_ | Telemetría NestJS Observe (opcional en local; ver sección Observe). |
+
+### Topología de despliegue en AWS (sin EC2 ni Supabase)
+
+```
+Navegador → AWS Amplify Hosting (Next.js, selenitas-front)
+              │  HTTPS → https://<servicio>.<region>.awsapprunner.com (o dominio propio)
+              ▼
+          AWS App Runner (contenedor Docker de selenitas-back, NestJS en 0.0.0.0:$PORT)
+              │  conexión privada vía VPC Connector + Security Group (puerto 5432)
+              ▼
+          Amazon RDS / Aurora PostgreSQL (backups/snapshots gestionados por AWS)
+```
+
+- **Por qué App Runner y no dentro de Amplify:** AWS Amplify Hosting ejecuta aplicaciones web (Next.js SSR/estático), no procesos de servidor NestJS de larga duración (`app.listen`). App Runner aloja el contenedor HTTP de NestJS con HTTPS público gestionado, escalado y health checks sin administrar VMs ni Nginx.
+- **Empaquetado para App Runner:** el repo no incluye hoy un `Dockerfile` de producción; debe definirse en `task-011`/`en-005` (p. ej. `Dockerfile` multi-stage en `selenitas-back` publicado a **Amazon ECR**, usando `npm ci --legacy-peer-deps`, `npm run build` y arranque `npm run start:prod`, que ejecuta `node dist/main.js`).
+- **Red y BD:** para que App Runner alcance un RDS en subredes privadas hay que adjuntar un **VPC Connector** al servicio y abrir el puerto `5432` en el Security Group de RDS solo hacia el Security Group del conector. `CORS_ORIGIN` debe apuntar al dominio público de Amplify; la URL base del backend se configura en el frontend mediante variable pública de entorno de Amplify (convención propuesta: `NEXT_PUBLIC_API_URL=https://<url-app-runner>/api/v1` — el frontend aún está en scaffold inicial y la consumirá en `task-007`/`P6`).
+- **Migraciones y secretos:** mantener `TYPEORM_SYNCHRONIZE=false` y `TYPEORM_MIGRATIONS_RUN=false`; ejecutar `npm run migration:run` como paso explícito desde un entorno con acceso de red a RDS (Security Group permitiendo el origen) antes de promover la nueva revisión. Inyectar `JWT_SECRET`, `JWT_REFRESH_SECRET` y credenciales de BD en App Runner (idealmente referenciando AWS Secrets Manager; en producción `ignoreEnvFile=true` ignora `.env`).
+- **Health check y rollback:** health check HTTP de App Runner en `GET /api/v1/health` (devuelve `200` con BD sana y `503` si la BD no responde). Rollback sin contenedor manual: App Runner redespliega la imagen/revisión anterior y Amplify hace *Redeploy* del build anterior.
 
 ---
 

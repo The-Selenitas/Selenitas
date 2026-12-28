@@ -44,10 +44,10 @@ describe('Configuración unificada de TypeORM y metadata de entidades (en-002)',
     expect(cliOpts.port).toBe(runtimeOpts.port);
   });
 
-  it('soporta DATABASE_URL y DATABASE_SSL para Supabase sin romper el builder', () => {
+  it('soporta DATABASE_URL y DATABASE_SSL para RDS/Aurora sin romper el builder', () => {
     const opts = buildTypeOrmOptions({
       database: {
-        url: 'postgresql://user:pass@pooler.supabase.com:6543/postgres',
+        url: 'postgresql://user:pass@aurora-cluster.cluster-xyz.us-east-1.rds.amazonaws.com:5432/postgres',
         host: 'localhost',
         port: 5432,
         username: 'ignored',
@@ -62,7 +62,7 @@ describe('Configuración unificada de TypeORM y metadata de entidades (en-002)',
       },
     });
     expect(opts).toMatchObject({
-      url: 'postgresql://user:pass@pooler.supabase.com:6543/postgres',
+      url: 'postgresql://user:pass@aurora-cluster.cluster-xyz.us-east-1.rds.amazonaws.com:5432/postgres',
       ssl: true,
       synchronize: false,
     });

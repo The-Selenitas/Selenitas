@@ -63,7 +63,7 @@ export function parseCorsOrigins(raw: string | undefined): string[] {
 }
 
 export default (): AppConfiguration => ({
-  // Puerto 3001: coincide con la topología Nginx `/api` -> NestJS `:3001` y Next.js `:3000`.
+  // Puerto 3001 por defecto en local (Next.js usa `:3000`); en contenedores (AWS App Runner / Docker) se respeta `PORT` del entorno.
   port: Number.parseInt(process.env.PORT ?? '3001', 10),
   nodeEnv:
     (process.env.NODE_ENV as NodeEnvironment | undefined) ?? 'development',

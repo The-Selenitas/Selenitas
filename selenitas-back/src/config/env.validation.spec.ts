@@ -36,7 +36,7 @@ describe('Validación de variables de entorno (en-002)', () => {
         NODE_ENV: 'production',
         JWT_SECRET: strongAccess,
         JWT_REFRESH_SECRET: strongRefresh,
-        DATABASE_PASSWORD: 'supabase-password',
+        DATABASE_PASSWORD: 'rds-test-password',
         TYPEORM_SYNCHRONIZE: 'true',
       }),
     ).toThrow(/TYPEORM_SYNCHRONIZE/);
@@ -135,7 +135,8 @@ describe('Validación de variables de entorno (en-002)', () => {
         JWT_SECRET: strongAccess,
         JWT_REFRESH_SECRET: strongRefresh,
         DATABASE_PASSWORD: '',
-        DATABASE_URL: 'postgresql://user:pass@db.supabase.co:5432/postgres',
+        DATABASE_URL:
+          'postgresql://user:pass@rds-dev.cluster-xyz.us-east-1.rds.amazonaws.com:5432/postgres',
       }),
     ).not.toThrow();
   });

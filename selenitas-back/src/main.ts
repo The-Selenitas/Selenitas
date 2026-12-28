@@ -10,12 +10,12 @@ async function bootstrap(): Promise<void> {
   });
 
   configureHttpApp(app);
-  // Cierre ordenado de conexiones (TypeORM / Observe) ante SIGTERM/SIGINT en Docker o EC2.
+  // Cierre ordenado de conexiones (TypeORM / Observe) ante SIGTERM/SIGINT en contenedores (Docker o AWS App Runner).
   app.enableShutdownHooks();
 
   const configService = app.get(ConfigService);
   const port = configService.get<number>('port', 3001);
-  // 0.0.0.0 permite recibir tráfico detrás de Nginx o dentro de contenedores Docker.
+  // 0.0.0.0 permite recibir tráfico en contenedores (AWS App Runner / Docker) sin proxy local.
   await app.listen(port, '0.0.0.0');
   Logger.log(
     `Arkad API escuchando en http://localhost:${port}/api/v1 (Swagger en /api/docs)`,
